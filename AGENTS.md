@@ -43,7 +43,7 @@ Makusu ERPNext is a **Docker deployment repository** for a self-hosted ERPNext v
 |------|---------|
 | `images/layered/Containerfile` | Multi-stage Docker build (builder → backend with fonts/Chromium) |
 | `compose.yaml` | Base compose: all 13 services, volumes, x-anchor defaults |
-| `overrides/` | 16 compose override files for proxy, DB, SSL, multi-bench scenarios |
+| `overrides/` | 20 compose override files for proxy, DB, SSL, multi-bench scenarios |
 | `component/` | Jinja2 HTML print format templates (Thai language) |
 | `setup/` | Manual setup instructions (custom fields) |
 | `.env` | Environment configuration (SITE_NAME, MYSQL_ROOT_PASSWORD, ADMIN_PASSWORD) |
@@ -132,7 +132,7 @@ Base `compose.yaml` defines services; overrides add/modify for specific deployme
 - `compose.multi-bench.yaml` / `compose.custom-domain.yaml` — Multiple sites / custom domains
 - `compose.mariadb.yaml` / `compose.redis.yaml` / `compose.noproxy.yaml` — Legacy upstream scenarios (db/redis are already in base compose)
 
-Migrations (`migrator` service) and Ofelia backups (`cron` service) are built into base `compose.yaml` — no override needed.
+Migrations (`migrator` service) and Ofelia backups (`cron` service) are built into base `compose.yaml` — no override needed. Upstream `compose.migrator.yaml` and `compose.backup-cron.yaml` are intentionally omitted because the custom base services replace them.
 
 ## Important Files
 

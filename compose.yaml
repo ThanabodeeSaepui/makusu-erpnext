@@ -7,9 +7,10 @@ services:
         condition: service_completed_successfully
         required: true
     environment:
-      GUNICORN_THREADS: "4"
-      GUNICORN_TIMEOUT: "120"
-      GUNICORN_WORKERS: "2"
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1,::1}
+      GUNICORN_THREADS: ${GUNICORN_THREADS:-4}
+      GUNICORN_TIMEOUT: ${GUNICORN_TIMEOUT:-120}
+      GUNICORN_WORKERS: ${GUNICORN_WORKERS:-2}
     image: makusu:16
     networks:
       default: null
@@ -25,7 +26,17 @@ services:
   configurator:
     command:
       - |
-        ls -1 apps > sites/apps.txt; bench set-config -g db_host $$DB_HOST; bench set-config -gp db_port $$DB_PORT; bench set-config -g redis_cache "redis://$$REDIS_CACHE"; bench set-config -g redis_queue "redis://$$REDIS_QUEUE"; bench set-config -g redis_socketio "redis://$$REDIS_QUEUE"; bench set-config -gp socketio_port $$SOCKETIO_PORT; bench set-config -g chromium_path /usr/lib/chromium/chromium-headless-shell;
+        node /usr/local/lib/check-backend.js;
+        ls -1 apps > sites/apps.txt;
+        if [[ -n "$$DB_HOST" ]]; then bench set-config -g db_host "$$DB_HOST"; fi;
+        if [[ -n "$$DB_PORT" ]]; then bench set-config -gp db_port "$$DB_PORT"; fi;
+        bench set-config -g redis_cache "redis://$$REDIS_CACHE";
+        bench set-config -g redis_queue "redis://$$REDIS_QUEUE";
+        bench set-config -g redis_socketio "redis://$$REDIS_QUEUE";
+        bench set-config -gp socketio_port "$$SOCKETIO_PORT";
+        bench set-config -g chromium_path /usr/lib/chromium/chromium-headless-shell;
+        bench set-config -g webserver_host "$${BACKEND%:*}";
+        bench set-config -gp webserver_port "$${BACKEND##*:}";
         bench set-config -gp keep_backups_for_hours "$$BACKUP_RETENTION_HOURS";
     depends_on:
       db:
@@ -39,8 +50,9 @@ services:
         required: true
     entrypoint:
       - bash
-      - -c
+      - -ec
     environment:
+      BACKEND: ${BACKEND:-backend:8000}
       BACKUP_RETENTION_HOURS: ${BACKUP_RETENTION_HOURS:-168}
       DB_HOST: db
       DB_PORT: "3306"
@@ -52,7 +64,7 @@ services:
       default: null
     platform: linux/amd64
     pull_policy: missing
-    restart: on-failure
+    restart: on-failure:5
     volumes:
       - type: volume
         source: sites
@@ -167,6 +179,7 @@ services:
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_unicode_ci
       - --skip-character-set-client-handshake
+      - --innodb-snapshot-isolation=OFF
     environment:
       MARIADB_AUTO_UPGRADE: "1"
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
@@ -193,6 +206,8 @@ services:
   frontend:
     command:
       - nginx-entrypoint.sh
+    stop_signal: SIGQUIT
+    stop_grace_period: 10s
     depends_on:
       backend:
         condition: service_started
@@ -201,22 +216,25 @@ services:
         condition: service_started
         required: true
     environment:
-      BACKEND: backend:8000
-      CLIENT_MAX_BODY_SIZE: 50m
-      FRAPPE_SITE_NAME_HEADER: $$host
-      PROXY_READ_TIMEOUT: "120"
+      BACKEND: ${BACKEND:-backend:8000}
+      CLIENT_MAX_BODY_SIZE: ${CLIENT_MAX_BODY_SIZE:-50m}
+      FRAPPE_SITE_NAME_HEADER: ${FRAPPE_SITE_NAME_HEADER:-$$host}
+      NGINX_LISTEN_PORT: ${NGINX_LISTEN_PORT:-8080}
+      NGINX_WORKER_SHUTDOWN_TIMEOUT: ${NGINX_WORKER_SHUTDOWN_TIMEOUT:-8s}
+      PROXY_READ_TIMEOUT: ${PROXY_READ_TIMEOUT:-120}
       SOCKETIO: websocket:9000
-      UPSTREAM_REAL_IP_ADDRESS: 127.0.0.1
-      UPSTREAM_REAL_IP_HEADER: X-Forwarded-For
-      UPSTREAM_REAL_IP_RECURSIVE: "off"
+      TRUST_UPSTREAM_FORWARDED_PROTO: ${TRUST_UPSTREAM_FORWARDED_PROTO:-off}
+      UPSTREAM_REAL_IP_ADDRESS: ${UPSTREAM_REAL_IP_ADDRESS:-127.0.0.1}
+      UPSTREAM_REAL_IP_HEADER: ${UPSTREAM_REAL_IP_HEADER:-X-Forwarded-For}
+      UPSTREAM_REAL_IP_RECURSIVE: ${UPSTREAM_REAL_IP_RECURSIVE:-off}
     image: makusu:16
     networks:
       default: null
     platform: linux/amd64
     ports:
       - mode: ingress
-        target: 8080
-        published: "8080"
+        target: ${NGINX_LISTEN_PORT:-8080}
+        published: "${HTTP_PUBLISH_PORT:-8080}"
         protocol: tcp
     pull_policy: missing
     restart: unless-stopped
@@ -320,6 +338,8 @@ services:
       migrator:
         condition: service_completed_successfully
         required: true
+    environment:
+      BACKEND: ${BACKEND:-backend:8000}
     image: makusu:16
     networks:
       default: null
